@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Account, ApiError, Page, Payment, Stats, api, getApiKey, seedDemo, setApiKey } from "./api";
-import { shortId, timeAgo } from "./format";
+import { Account, ApiError, Page, Payment, Stats, api, getApiKey, setApiKey } from "./api";
+import { label, shortId, timeAgo } from "./format";
 import { useNow } from "./hooks";
-import { AccountsPanel } from "./components/AccountsPanel";
+import { AccountsPanel, NewAccount } from "./components/AccountsPanel";
 import { AuthorizeForm } from "./components/AuthorizeForm";
 import { PaymentDrawer } from "./components/PaymentDrawer";
-import { PaymentsTable, StatusFilter } from "./components/PaymentsTable";
-import { StatsBar } from "./components/Stats";
-import { Field, Modal } from "./components/ui";
+import { Overview } from "./components/Overview";
+import { PaymentsTable } from "./components/PaymentsTable";
+import { Welcome } from "./components/Welcome";
+import { Field, Modal, Rosette } from "./components/ui";
 
 const PAGE_SIZE = 25;
 const REFRESH_MS = 5000;
@@ -23,6 +24,7 @@ export default function App() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showKey, setShowKey] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [auto, setAuto] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -63,18 +65,13 @@ export default function App() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  const seed = async () => {
-    try { await seedDemo(); notify("ok", "Demo data loaded"); refresh(); }
-    catch (e) { notify("err", e instanceof ApiError ? e.message : String(e)); }
-  };
-
   const scopeLabel = selAccount ? `Account acct_${shortId(selAccount)}` : "All accounts";
-  const counts = stats?.payments_by_status ?? {};
+  const empty = loaded && accounts.length === 0;
 
   return (
     <div className="app">
       <header className="top">
-        <h1>Card Payments</h1>
+        <h1><Rosette mark size={30} className="logo" />Card Payments</h1>
         <div className="top-right">
           <span className="status-line">
             <i className={`dot ${error ? "bad" : "good"}`} />
@@ -82,7 +79,6 @@ export default function App() {
           </span>
           <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-refresh</label>
           <button className="ghost" onClick={refresh}>Refresh</button>
-          <button className="ghost" onClick={() => setShowKey(true)}>API key</button>
           <button className="primary" disabled={accounts.length === 0} onClick={() => setShowAuth(true)}>New authorization</button>
         </div>
       </header>
@@ -90,19 +86,31 @@ export default function App() {
       {error && <div className="banner error" role="alert">{error}</div>}
       {notice && <div className={`toast ${notice.kind}`} role="status">{notice.text}</div>}
 
-      <StatsBar stats={stats} scopeLabel={scopeLabel} />
-
-      <div className="layout">
-        <AccountsPanel accounts={accounts} selected={selAccount}
-          onSelect={(id) => { setSelAccount(id); setPage(0); }}
-          onCreated={(a) => { setSelAccount(a.id); setPage(0); notify("ok", `Created acct_${shortId(a.id)}`); }} />
-        <main className="panel">
-          <div className="section-head"><h2>Payments</h2></div>
-          <StatusFilter value={status} counts={counts} onChange={(s) => { setStatus(s); setPage(0); }} />
-          <PaymentsTable items={pay.items} total={pay.total} page={page} pageSize={PAGE_SIZE} onPage={setPage}
-            onOpen={setOpenId} selectedId={openId} onSeed={loaded && accounts.length === 0 ? seed : undefined} />
-        </main>
-      </div>
+      {empty ? (
+        <Welcome onCreate={() => setCreating(true)} />
+      ) : (<>
+        <Overview stats={stats} status={status} scopeLabel={scopeLabel}
+          onStatus={(s) => { setStatus(s); setPage(0); }} />
+        <div className="layout">
+          <AccountsPanel accounts={accounts} selected={selAccount} setCreating={setCreating}
+            onSelect={(id) => { setSelAccount(id); setPage(0); }} />
+          <main className="panel">
+            <div className="panel-head">
+              <h2>Payments</h2>
+              {status !== "all" && (
+                <span className="filterbar">Showing <b>{label(status)}</b>
+                  <button className="link-btn" onClick={() => { setStatus("all"); setPage(0); }}>Clear</button></span>
+              )}
+            </div>
+            <PaymentsTable items={pay.items} total={pay.total} page={page} pageSize={PAGE_SIZE} onPage={setPage}
+              onOpen={setOpenId} selectedId={openId} filtered={status !== "all"} />
+          </main>
+        </div>
+      </>)}
+      {creating && (
+        <NewAccount onClose={() => setCreating(false)}
+          onCreated={(a) => { setCreating(false); setSelAccount(a.id); setPage(0); notify("ok", `Created acct_${shortId(a.id)}`); refresh(); }} />
+      )}
 
       {openId && <PaymentDrawer key={openId} id={openId} onClose={() => setOpenId(null)} onChanged={refresh} notify={notify} />}
       {showAuth && (

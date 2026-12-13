@@ -99,22 +99,3 @@ export const api = {
   refund: (id: string, amount: number | undefined, idem: string) =>
     request<Payment>("POST", `/payments/${id}/refunds`, amount === undefined ? {} : { amount }, idem),
 };
-
-/** Creates one account with payments in every interesting state. */
-export async function seedDemo(): Promise<Account> {
-  const acct = await api.createAccount(500_000, "USD");
-  const auth = (amount: number, merchant: string, token = "tok_visa") =>
-    api.authorize({ account_id: acct.id, amount, currency: "USD", merchant, card_token: token }, uuid());
-  const p1 = await auth(12_999, "Northwind Coffee");
-  await api.capture(p1.id, undefined, uuid());
-  const p2 = await auth(45_000, "Globex Travel");
-  await api.capture(p2.id, 40_000, uuid());
-  await api.refund(p2.id, 15_000, uuid());
-  const p3 = await auth(8_900, "Initech SaaS");
-  await api.void(p3.id);
-  await auth(25_000, "Umbrella Pharma");
-  await auth(7_500, "Hooli Cloud");
-  await auth(1_000, "Soylent Foods", "tok_declined");
-  await auth(9_000_000, "Big Purchase Ltd");
-  return acct;
-}

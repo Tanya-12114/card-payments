@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, Payment, api, uuid } from "../api";
 import { formatCountdown, formatMoney, formatTime, label, parseMoney, shortId, toInput } from "../format";
 import { useNow } from "../hooks";
-import { StatusBadge } from "./ui";
+import { Avatar, Money, StatusBadge } from "./ui";
 
 export function PaymentDrawer({ id, onClose, onChanged, notify }: {
   id: string; onClose: () => void; onChanged: () => void;
@@ -29,7 +29,8 @@ export function PaymentDrawer({ id, onClose, onChanged, notify }: {
   return (
     <aside className="drawer" aria-label="Payment details">
       <header>
-        <div><h2>{p ? p.merchant : "Payment"}</h2><span className="muted small-text">pay_{shortId(id)}</span></div>
+        <div className="drawer-title">{p && <Avatar name={p.merchant} id={p.merchant} />}
+          <div><h2>{p ? p.merchant : "Payment"}</h2><span className="muted small-text mono">pay_{shortId(id)}</span></div></div>
         <button className="icon" onClick={onClose} aria-label="Close">×</button>
       </header>
       {loadErr && <p className="error">{loadErr}</p>}
@@ -38,15 +39,14 @@ export function PaymentDrawer({ id, onClose, onChanged, notify }: {
         <div className="drawer-status">
           <StatusBadge status={p.status} />
           {p.status === "authorized" && p.expires_at && (
-            <span className="countdown">hold expires in {formatCountdown(new Date(p.expires_at).getTime() - now)}</span>)}
+            <span className="countdown-inline">hold expires in {formatCountdown(new Date(p.expires_at).getTime() - now)}</span>)}
           {p.decline_reason && <span className="muted">{label(p.decline_reason)}</span>}
         </div>
-        <dl className="amounts">
-          <div><dt>Authorized</dt><dd>{formatMoney(p.authorized_amount, p.currency)}</dd></div>
-          <div><dt>Captured</dt><dd>{formatMoney(p.captured_amount, p.currency)}</dd></div>
-          <div><dt>Refunded</dt><dd>{formatMoney(p.refunded_amount, p.currency)}</dd></div>
-          <div><dt>Account</dt><dd>acct_{shortId(p.account_id)}</dd></div>
-        </dl>
+        <Stepper p={p} />
+        <div className="drawer-figure"><span className="muted small-text">Authorized</span><Money minor={p.authorized_amount} currency={p.currency} /></div>
+        <MoneyBar label="Captured" value={p.captured_amount} of={p.authorized_amount} currency={p.currency} tone="posted" />
+        <MoneyBar label="Refunded" value={p.refunded_amount} of={p.captured_amount} currency={p.currency} tone="refund" />
+        <p className="muted small-text">Account <span className="mono">acct_{shortId(p.account_id)}</span></p>
 
         {p.status === "authorized" && <CaptureVoid p={p} onDone={changed} onFail={failed} />}
         {(p.status === "captured" || p.status === "partially_refunded") && <RefundForm p={p} onDone={changed} onFail={failed} />}
@@ -118,5 +118,33 @@ function RefundForm({ p, onDone, onFail }: Handlers) {
       </div>
       <small className="muted">{formatMoney(remaining, p.currency)} still refundable.</small>
     </section>
+  );
+}
+
+function Stepper({ p }: { p: Payment }) {
+  const end = ["voided", "expired", "declined"].includes(p.status) ? p.status : null;
+  const steps = [
+    { t: "Authorized", done: p.status !== "declined" },
+    { t: "Captured", done: p.captured_amount > 0 },
+    { t: "Refunded", done: p.refunded_amount > 0 },
+  ];
+  const last = steps.reduce((n, s, i) => (s.done ? i : n), -1);
+  return (
+    <ol className="stepper" aria-label="Lifecycle position">
+      {steps.map((s, i) => (
+        <li key={s.t} className={`${s.done ? "done" : ""} ${i === last && !end ? "current" : ""}`}><i />{s.t}</li>
+      ))}
+      {end && <li className={`end end-${end}`}><i />{label(end)}</li>}
+    </ol>
+  );
+}
+
+function MoneyBar({ label: text, value, of, currency, tone }: { label: string; value: number; of: number; currency: string; tone: string }) {
+  const pct = of > 0 ? Math.min(100, (value / of) * 100) : 0;
+  return (
+    <div className="moneybar">
+      <div className="row"><span>{text}</span><strong>{formatMoney(value, currency)}</strong></div>
+      <span className="seg thin"><i className={tone} style={{ width: `${pct}%` }} /></span>
+    </div>
   );
 }

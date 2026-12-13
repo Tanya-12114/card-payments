@@ -51,3 +51,17 @@ export function timeAgo(iso: string | number, now = Date.now()): string {
 
 export const shortId = (id: string): string => id.replace(/^[a-z]+_/, "").slice(0, 8);
 export const label = (s: string): string => s.replace(/_/g, " ");
+
+/** Curated hues (no muddy olives or browns); a string always maps to the same one. */
+const HUES = [172, 200, 226, 258, 290, 324, 352, 16];
+export function hueOf(s: string): number {
+  let h = 0;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return HUES[h % HUES.length];
+}
+
+/** Fraction (0-1) of a hold's lifetime still remaining. */
+export function holdRemaining(createdIso: string, expiresIso: string, now: number): number {
+  const start = new Date(createdIso).getTime(), end = new Date(expiresIso).getTime();
+  return end <= start ? 0 : Math.min(1, Math.max(0, (end - now) / (end - start)));
+}

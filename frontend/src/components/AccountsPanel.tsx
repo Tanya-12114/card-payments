@@ -1,22 +1,20 @@
-import { useState } from "react";
+import { CSSProperties, useState } from "react";
 import { Account, ApiError, api } from "../api";
-import { formatMoney, parseMoney, shortId } from "../format";
+import { formatMoney, hueOf, parseMoney, shortId } from "../format";
 import { Field, Modal } from "./ui";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "INR", "JPY"];
 
 export function AccountsPanel(props: {
   accounts: Account[]; selected: string | null; onSelect: (id: string | null) => void;
-  onCreated: (a: Account) => void;
+  setCreating: (v: boolean) => void;
 }) {
-  const [creating, setCreating] = useState(false);
   return (
-    <aside className="panel">
-      <div className="section-head">
+    <aside className="panel accounts-panel">
+      <div className="panel-head">
         <h2>Accounts</h2>
-        <button className="small" onClick={() => setCreating(true)}>+ New</button>
+        <button className="small" onClick={() => props.setCreating(true)}>New account</button>
       </div>
-      {props.accounts.length === 0 && <p className="muted pad">No accounts yet. Create one to get started.</p>}
       <ul className="accounts">
         {props.accounts.map((a) => {
           const pct = (n: number) => `${Math.min(100, (n / a.credit_limit) * 100)}%`;
@@ -25,27 +23,23 @@ export function AccountsPanel(props: {
             <li key={a.id}>
               <button className={`account ${active ? "active" : ""}`} aria-pressed={active}
                       onClick={() => props.onSelect(active ? null : a.id)}>
-                <div className="row"><strong>acct_{shortId(a.id)}</strong><span className="muted">{a.currency}</span></div>
-                <div className="bar" title="posted / on hold / available">
-                  <i className="posted" style={{ width: pct(a.posted_balance) }} />
-                  <i className="held" style={{ width: pct(a.held) }} />
-                </div>
-                <div className="row small-text">
-                  <span>{formatMoney(a.available, a.currency)} available</span>
-                  <span className="muted">{formatMoney(a.credit_limit, a.currency)}</span>
-                </div>
+                <span className="cardglyph" style={{ "--h": hueOf(a.id) } as CSSProperties}><i /></span>
+                <span className="acc-main">
+                  <strong>acct_{shortId(a.id)}</strong>
+                  <small className="muted">{a.currency} · limit {formatMoney(a.credit_limit, a.currency)}</small>
+                </span>
+                <span className="acc-avail">{formatMoney(a.available, a.currency)}<small className="muted">available</small></span>
+                <span className="seg thin"><i className="posted" style={{ width: pct(a.posted_balance) }} /><i className="hold" style={{ width: pct(a.held) }} /></span>
               </button>
             </li>
           );
         })}
       </ul>
-      <div className="legend"><i className="posted" /> posted <i className="held" /> on hold</div>
-      {creating && <NewAccount onClose={() => setCreating(false)} onCreated={(a) => { setCreating(false); props.onCreated(a); }} />}
     </aside>
   );
 }
 
-function NewAccount({ onClose, onCreated }: { onClose: () => void; onCreated: (a: Account) => void }) {
+export function NewAccount({ onClose, onCreated }: { onClose: () => void; onCreated: (a: Account) => void }) {
   const [currency, setCurrency] = useState("USD");
   const [limit, setLimit] = useState("5000.00");
   const [err, setErr] = useState("");

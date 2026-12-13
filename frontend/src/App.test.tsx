@@ -35,8 +35,9 @@ it("renders KPIs, accounts and payments from the API", async () => {
   render(<App />);
   expect(await screen.findByText("Northwind Coffee")).toBeTruthy();
   expect(screen.getByText("Available credit")).toBeTruthy();
-  expect(screen.getAllByText(/4,870\.01/).length).toBeGreaterThan(0);
+  expect(document.body.textContent).toContain("4,870.01");
   expect(screen.getByText("acct_def67890")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "API key" })).toBeNull();   // no key button unless the server asks
 });
 
 it("opens the drawer and captures with an idempotency key", async () => {
@@ -54,4 +55,10 @@ it("shows a banner when the API is unreachable", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
   render(<App />);
   expect((await screen.findByRole("alert")).textContent).toContain("Cannot reach the API");
+});
+
+it("prompts for an API key only when the server rejects the request", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "Missing or invalid X-API-Key" }), { status: 401 })));
+  render(<App />);
+  expect(await screen.findByRole("dialog", { name: "API key" })).toBeTruthy();
 });
