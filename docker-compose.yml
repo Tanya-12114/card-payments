@@ -44,6 +44,7 @@ services:
   worker:                        # releases holds on expired authorizations
     <<: *app
     command: ["python", "-m", "app.worker"]
+    healthcheck: {disable: true}   # the image's HTTP healthcheck only applies to the api
     depends_on:
       migrate: {condition: service_completed_successfully}
 

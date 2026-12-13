@@ -29,14 +29,19 @@ make logs | make psql | make down | make clean
 | `worker` | every `SWEEP_INTERVAL_SECONDS` expires lapsed authorizations and prunes old idempotency keys; safe to scale (`docker compose up --scale worker=3`) |
 
 ## Dashboard
-- KPI cards (available credit, on hold, posted, captured and refunded totals), scoped to all accounts or one selected account; currency switcher when accounts use more than one currency.
-- Accounts panel with a posted / on-hold usage bar per account; click to filter.
-- Payments table with status filter chips (with counts), pagination and a live **expiry countdown** on open authorizations.
-- Click a payment for a drawer with amounts, an event timeline, and actions: **capture** (full or partial), **void**, **refund** (full or partial).
-- **New authorization** form, including a "simulate decline" switch.
-- Auto-refresh every 5s; clear banner when the API is unreachable; optional API-key dialog (stored in the browser).
-- Every capture/refund/authorize sends an `Idempotency-Key`, regenerated when the form values change, so a double-click or retry can never apply twice.
-- Light and dark themes follow the OS setting.
+Design: security-print / banknote. Pale mint paper, deep ink, and one colour per lifecycle stage used everywhere
+(amber = hold, teal = posted, indigo = refund, red = declined). Bricolage Grotesque throughout, self-hosted, with the
+cents set small beside the whole amount. Guilloche rosettes (the engraved patterns on banknotes) appear only in the
+logo and the empty state. Light and dark themes follow the OS; layout works down to phone width.
+
+- **Credit line:** available credit as the headline figure, with a posted / on-hold / limit bar. Scoped to all accounts or one account; currency switcher when accounts use more than one currency.
+- **Payment lifecycle:** Authorized → Captured → Partly refunded → Refunded, with Voided / Expired / Declined as "Ended early". Each stage shows its live count and is also the filter: click to filter, click again to clear.
+- **Accounts:** card-style tiles with a usage bar; click to scope everything to that account.
+- **Payments table:** merchant avatars, status pills, and a **time-remaining bar and countdown** on open holds (turns red in the last 10%).
+- **Payment drawer:** a stepper showing where the payment is in its lifecycle, captured/refunded progress bars, **capture** (full or partial), **void**, **refund** (full or partial), and the event timeline.
+- **Empty state:** a first-run screen that explains the lifecycle and offers **Load demo data**.
+- Auto-refresh every 5s, a clear banner when the API is unreachable, and an optional API-key dialog (stored in the browser).
+- Every authorize/capture/refund sends an `Idempotency-Key`, regenerated when the form values change, so a double-click or retry can never apply twice.
 
 Frontend dev with hot reload: run the API on :8000, then `make web-dev` (UI on http://localhost:5173, proxying `/v1`).
 Frontend tests (`npm test` in `frontend/`) run inside the web image build, so a failing test fails `make up`.
