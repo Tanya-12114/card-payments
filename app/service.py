@@ -6,13 +6,13 @@ import uuid
 from datetime import timedelta
 from typing import Callable, Optional
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from . import clock
 from .config import settings
 from .models import Account, IdempotencyKey, Payment, PaymentEvent, Refund, Status
-from .schemas import AccountIn, AuthorizeIn, PaymentOut
+from .schemas import AccountIn, AccountPatch, AuthorizeIn, PaymentOut
 
 
 class ApiError(Exception):
@@ -100,10 +100,28 @@ def purge_idempotency_keys(db: Session) -> int:
 
 
 # ----------------------------------------------------------------------------- accounts
+def _clean_name(name: Optional[str]) -> Optional[str]:
+    return (name or "").strip() or None
+
+
 def create_account(db: Session, d: AccountIn) -> Account:
-    acct = Account(id=new_id("acct"), currency=d.currency.upper(), credit_limit=d.credit_limit,
-                   posted_balance=0, held=0, created_at=clock.now())
+    acct = Account(id=new_id("acct"), name=_clean_name(d.name), frozen=False, currency=d.currency.upper(),
+                   credit_limit=d.credit_limit, posted_balance=0, held=0, created_at=clock.now())
     db.add(acct)
+    db.flush()
+    return acct
+
+
+def rename_account(db: Session, account_id: str, patch: AccountPatch) -> Account:
+    acct = lock_account(db, account_id)
+    acct.name = _clean_name(patch.name)
+    db.flush()
+    return acct
+
+
+def set_frozen(db: Session, account_id: str, frozen: bool) -> Account:
+    acct = lock_account(db, account_id)
+    acct.frozen = frozen
     db.flush()
     return acct
 
@@ -126,7 +144,8 @@ def authorize(db: Session, d: AuthorizeIn) -> Payment:
     p = Payment(id=new_id("pay"), account_id=acct.id, merchant=d.merchant, currency=currency,
                 status=Status.DECLINED.value, authorized_amount=d.amount, captured_amount=0,
                 refunded_amount=0, created_at=t)
-    reason = ("card_declined" if d.card_token == "tok_declined"
+    reason = ("account_frozen" if acct.frozen
+              else "card_declined" if d.card_token == "tok_declined"
               else "insufficient_funds" if d.amount > acct.available else None)
     if reason:
         p.decline_reason = reason
@@ -215,21 +234,76 @@ def list_accounts(db: Session, limit: int, offset: int) -> tuple[list[Account], 
     return list(items), total
 
 
-def list_payments(db: Session, account_id: Optional[str], status: Optional[str],
-                  limit: int, offset: int) -> tuple[list[Payment], int]:
+def _like(q: str) -> str:
+    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _payment_conds(account_id: Optional[str], status: Optional[str], q: Optional[str]) -> list:
     if status and status not in {s.value for s in Status}:
         raise ApiError(422, "invalid_status", f"Unknown status {status!r}")
-    expire_due(db)
     conds = []
     if account_id:
         conds.append(Payment.account_id == account_id)
     if status:
         conds.append(Payment.status == status)
+    if q and q.strip():
+        pat = _like(q.strip())
+        conds.append(or_(Payment.merchant.ilike(pat, escape="\\"), Payment.id.ilike(pat, escape="\\")))
+    return conds
+
+
+def list_payments(db: Session, account_id: Optional[str], status: Optional[str],
+                  limit: int, offset: int, q: Optional[str] = None) -> tuple[list[Payment], int]:
+    conds = _payment_conds(account_id, status, q)
+    expire_due(db)
     total = db.scalar(select(func.count()).select_from(Payment).where(*conds)) or 0
     items = db.scalars(select(Payment).where(*conds)
                        .order_by(Payment.created_at.desc(), Payment.id.desc())
                        .limit(limit).offset(offset).execution_options(populate_existing=True)).all()
     return list(items), total
+
+
+def export_payments(db: Session, account_id: Optional[str], status: Optional[str], q: Optional[str],
+                    cap: int = 10_000) -> list[dict]:
+    conds = _payment_conds(account_id, status, q)
+    expire_due(db)
+    rows = db.execute(
+        select(Payment.id, Payment.account_id, Account.name, Payment.merchant, Payment.currency, Payment.status,
+               Payment.authorized_amount, Payment.captured_amount, Payment.refunded_amount,
+               Payment.decline_reason, Payment.created_at, Payment.expires_at)
+        .join(Account, Account.id == Payment.account_id).where(*conds)
+        .order_by(Payment.created_at.desc(), Payment.id.desc()).limit(cap)).all()
+    keys = ["payment_id", "account_id", "account_name", "merchant", "currency", "status", "authorized_minor",
+            "captured_minor", "refunded_minor", "decline_reason", "created_at", "expires_at"]
+    return [dict(zip(keys, r)) for r in rows]
+
+
+def list_events(db: Session, account_id: Optional[str], limit: int) -> list[dict]:
+    expire_due(db)
+    q = (select(PaymentEvent.id, PaymentEvent.type, PaymentEvent.amount, PaymentEvent.at, Payment.id,
+                Payment.merchant, Payment.account_id, Payment.currency)
+         .join(Payment, Payment.id == PaymentEvent.payment_id))
+    if account_id:
+        q = q.where(Payment.account_id == account_id)
+    rows = db.execute(q.order_by(PaymentEvent.at.desc(), PaymentEvent.id.desc()).limit(limit)).all()
+    keys = ["id", "type", "amount", "at", "payment_id", "merchant", "account_id", "currency"]
+    return [dict(zip(keys, r)) for r in rows]
+
+
+def fast_forward(db: Session, seconds: int) -> dict:
+    """Simulation only: age every stored timestamp by `seconds`, as if that much time had passed,
+    then release any holds that lapsed. Takes every account lock first, like every other writer."""
+    if not settings.simulation_enabled:
+        raise ApiError(403, "simulation_disabled", "Time simulation is disabled on this server")
+    delta = timedelta(seconds=seconds)
+    db.execute(select(Account.id).order_by(Account.id).with_for_update()).all()
+    db.execute(update(Account).values(created_at=Account.created_at - delta))
+    db.execute(update(Payment).values(created_at=Payment.created_at - delta, expires_at=Payment.expires_at - delta))
+    db.execute(update(Refund).values(created_at=Refund.created_at - delta))
+    db.execute(update(PaymentEvent).values(at=PaymentEvent.at - delta))
+    db.execute(update(IdempotencyKey).values(created_at=IdempotencyKey.created_at - delta))
+    db.commit()
+    return {"skipped_seconds": seconds, "expired": expire_due(db, 1000)}
 
 
 def stats(db: Session, account_id: Optional[str] = None) -> dict:

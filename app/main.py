@@ -1,18 +1,20 @@
+import csv
 import hmac
+import io
 import logging
 import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import logs, service as svc
 from .config import settings
 from .db import get_db
-from .schemas import (AccountIn, AccountList, AccountOut, AuthorizeIn, CaptureIn, PaymentList,
-                      RefundIn, StatsOut)
+from .schemas import (AccountIn, AccountList, AccountOut, AccountPatch, AuthorizeIn, CaptureIn, FeedOut,
+                      PaymentList, RefundIn, SimulationOut, SkipIn, SkipOut, StatsOut)
 
 logs.setup(settings.log_level)
 log = logging.getLogger("api")
@@ -72,6 +74,27 @@ def stats(account_id: Optional[str] = None, db: Session = Depends(get_db)):
     return svc.stats(db, account_id)
 
 
+@router.patch("/accounts/{account_id}", response_model=AccountOut)
+def rename_account(account_id: str, body: AccountPatch, db: Session = Depends(get_db)):
+    acct = svc.rename_account(db, account_id, body)
+    db.commit()
+    return acct
+
+
+@router.post("/accounts/{account_id}/freeze", response_model=AccountOut)
+def freeze_account(account_id: str, db: Session = Depends(get_db)):
+    acct = svc.set_frozen(db, account_id, True)
+    db.commit()
+    return acct
+
+
+@router.post("/accounts/{account_id}/unfreeze", response_model=AccountOut)
+def unfreeze_account(account_id: str, db: Session = Depends(get_db)):
+    acct = svc.set_frozen(db, account_id, False)
+    db.commit()
+    return acct
+
+
 @router.get("/accounts/{account_id}", response_model=AccountOut)
 def read_account(account_id: str, db: Session = Depends(get_db)):
     return svc.get_account(db, account_id)
@@ -85,10 +108,35 @@ def authorize(body: AuthorizeIn, db: Session = Depends(get_db), idempotency_key:
 
 @router.get("/payments", response_model=PaymentList)
 def list_payments(account_id: Optional[str] = None, status: Optional[str] = None,
+                  q: Optional[str] = Query(None, max_length=100),
                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                   db: Session = Depends(get_db)):
-    items, total = svc.list_payments(db, account_id, status, limit, offset)
+    items, total = svc.list_payments(db, account_id, status, limit, offset, q)
     return {"items": items, "total": total}
+
+
+def _csv_safe(v):
+    """Neutralise spreadsheet formula injection in text that a merchant controls."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+@router.get("/payments/export")
+def export_payments(account_id: Optional[str] = None, status: Optional[str] = None,
+                    q: Optional[str] = Query(None, max_length=100), db: Session = Depends(get_db)):
+    rows = svc.export_payments(db, account_id, status, q)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    if rows:
+        w.writerow(rows[0].keys())
+    else:
+        w.writerow(["payment_id", "account_id", "account_name", "merchant", "currency", "status", "authorized_minor",
+                    "captured_minor", "refunded_minor", "decline_reason", "created_at", "expires_at"])
+    for r in rows:
+        w.writerow([_csv_safe(v) if isinstance(v, str) else ("" if v is None else v.isoformat() if hasattr(v, "isoformat") else v)
+                    for v in r.values()])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="payments.csv"'})
 
 
 @router.get("/payments/{payment_id}")
@@ -116,6 +164,21 @@ def refund(payment_id: str, body: RefundIn = RefundIn(), db: Session = Depends(g
            idempotency_key: Optional[str] = Key):
     return respond(db, f"refund:{payment_id}", idempotency_key, body.model_dump(),
                    lambda: (201, svc.dump(svc.refund(db, payment_id, body.amount))))
+
+
+@router.get("/events", response_model=FeedOut)
+def events(account_id: Optional[str] = None, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    return {"items": svc.list_events(db, account_id, limit)}
+
+
+@router.get("/simulation", response_model=SimulationOut)
+def simulation():
+    return {"enabled": settings.simulation_enabled}
+
+
+@router.post("/simulation/skip", response_model=SkipOut)
+def simulation_skip(body: SkipIn, db: Session = Depends(get_db)):
+    return svc.fast_forward(db, body.seconds)
 
 
 app.include_router(router)

@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -26,6 +26,8 @@ class Status(str, Enum):
 class Account(Base):
     __tablename__ = "accounts"
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    frozen: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     currency: Mapped[str] = mapped_column(String(3))
     credit_limit: Mapped[int] = mapped_column(BigInteger)
     posted_balance: Mapped[int] = mapped_column(BigInteger)

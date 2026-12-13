@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Account, ApiError, Payment, api, uuid } from "../api";
-import { parseMoney, shortId } from "../format";
+import { accountLabel, formatMoney, parseMoney } from "../format";
 import { Field, Modal } from "./ui";
 
 export function AuthorizeForm({ accounts, defaultAccount, onClose, onDone }: {
@@ -34,12 +34,14 @@ export function AuthorizeForm({ accounts, defaultAccount, onClose, onDone }: {
       <form onSubmit={submit}>
         <Field label="Account">
           <select value={accountId} onChange={(e) => touch(setAccountId)(e.target.value)}>
-            {accounts.map((a) => <option key={a.id} value={a.id}>acct_{shortId(a.id)} · {a.currency}</option>)}
+            {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)} · {a.currency}{a.frozen ? " · frozen" : ""}</option>)}
           </select>
         </Field>
         <Field label={`Amount${account ? ` (${account.currency})` : ""}`}>
           <input value={amount} onChange={(e) => touch(setAmount)(e.target.value)} inputMode="decimal" autoFocus />
+          {account && <small className="muted">Available credit: {formatMoney(account.available, account.currency)}</small>}
         </Field>
+        {account?.frozen && <p className="notice">This account is frozen, so a new authorization will be declined.</p>}
         <Field label="Merchant"><input value={merchant} onChange={(e) => touch(setMerchant)(e.target.value)} /></Field>
         <label className="check">
           <input type="checkbox" checked={decline} onChange={(e) => touch(setDecline)(e.target.checked)} />

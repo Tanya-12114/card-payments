@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Account, ApiError, Page, Payment, Stats, api, getApiKey, setApiKey } from "./api";
-import { label, shortId, timeAgo } from "./format";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Account, ApiError, FeedEvent, Page, Payment, STATUSES, Stats, api, getApiKey, setApiKey } from "./api";
+import { accountLabel, durationText, label, shortId, timeAgo } from "./format";
 import { useNow } from "./hooks";
 import { AccountsPanel, NewAccount } from "./components/AccountsPanel";
+import { ActivityFeed } from "./components/ActivityFeed";
 import { AuthorizeForm } from "./components/AuthorizeForm";
-import { PaymentDrawer } from "./components/PaymentDrawer";
+import { CommandPalette, PaletteAction } from "./components/CommandPalette";
+import { ExpiryRadar } from "./components/ExpiryRadar";
 import { Overview } from "./components/Overview";
+import { PaymentDrawer } from "./components/PaymentDrawer";
 import { PaymentsTable } from "./components/PaymentsTable";
 import { Welcome } from "./components/Welcome";
 import { Field, Modal, Rosette } from "./components/ui";
@@ -13,18 +16,25 @@ import { Field, Modal, Rosette } from "./components/ui";
 const PAGE_SIZE = 25;
 const REFRESH_MS = 5000;
 type Notice = { kind: "ok" | "warn" | "err"; text: string };
+const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 export default function App() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [pay, setPay] = useState<Page<Payment>>({ items: [], total: 0 });
+  const [holds, setHolds] = useState<Payment[]>([]);
+  const [feed, setFeed] = useState<FeedEvent[]>([]);
+  const [simEnabled, setSimEnabled] = useState(false);
   const [selAccount, setSelAccount] = useState<string | null>(null);
   const [status, setStatus] = useState("all");
+  const [qInput, setQInput] = useState("");
+  const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [palette, setPalette] = useState(false);
   const [auto, setAuto] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -36,20 +46,22 @@ export default function App() {
   const refresh = useCallback(async () => {
     const mine = ++seq.current;                       // ignore responses that arrive out of order
     try {
-      const [s, a, p] = await Promise.all([
+      const [s, a, p, h, f] = await Promise.all([
         api.stats(selAccount ?? undefined),
         api.accounts(),
-        api.payments({ accountId: selAccount, status, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+        api.payments({ accountId: selAccount, status, q, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+        api.payments({ accountId: selAccount, status: "authorized", limit: 100, offset: 0 }),
+        api.events(selAccount),
       ]);
       if (mine !== seq.current) return;
-      setStats(s); setAccounts(a.items); setPay(p);
+      setStats(s); setAccounts(a.items); setPay(p); setHolds(h.items); setFeed(f.items);
       setError(null); setUpdatedAt(Date.now()); setLoaded(true);
     } catch (e) {
       if (mine !== seq.current) return;
       if (e instanceof ApiError && e.status === 401) setShowKey(true);
       setError(e instanceof ApiError ? e.message : String(e));
     }
-  }, [selAccount, status, page]);
+  }, [selAccount, status, q, page]);
 
   useEffect(() => {
     refresh();
@@ -58,6 +70,19 @@ export default function App() {
     return () => clearInterval(t);
   }, [refresh, auto]);
 
+  useEffect(() => { api.simulation().then((r) => setSimEnabled(r.enabled)).catch(() => {}); }, []);
+  useEffect(() => {                                   // debounce the search box
+    const t = setTimeout(() => { setQ(qInput); setPage(0); }, 300);
+    return () => clearTimeout(t);
+  }, [qInput]);
+  useEffect(() => {                                   // Ctrl/Cmd+K opens the palette
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const notify = useCallback((kind: Notice["kind"], text: string) => setNotice({ kind, text }), []);
   useEffect(() => {
     if (!notice) return;
@@ -65,14 +90,53 @@ export default function App() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  const scopeLabel = selAccount ? `Account acct_${shortId(selAccount)}` : "All accounts";
+  const fail = (e: unknown) => notify("err", e instanceof ApiError ? e.message : String(e));
+  const labels = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, accountLabel(a)])), [accounts]);
+  const selected = accounts.find((a) => a.id === selAccount) ?? null;
   const empty = loaded && accounts.length === 0;
+  const filtered = status !== "all" || q.trim() !== "";
+  const clearFilters = () => { setStatus("all"); setQInput(""); setQ(""); setPage(0); };
+
+  const skip = useCallback(async (seconds: number) => {
+    try {
+      const r = await api.skipTime(seconds);
+      notify("ok", `Skipped ahead ${durationText(seconds)}${r.expired ? ` · ${r.expired} hold${r.expired === 1 ? "" : "s"} expired` : ""}`);
+      refresh();
+    } catch (e) { fail(e); }
+  }, [refresh, notify]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const exportCsv = useCallback(async () => {
+    try {
+      const blob = await api.exportCsv({ accountId: selAccount, status, q });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "payments.csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify("ok", "Exported payments.csv");
+    } catch (e) { fail(e); }
+  }, [selAccount, status, q, notify]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const actions = useMemo<PaletteAction[]>(() => {
+    const list: PaletteAction[] = [];
+    if (accounts.length) list.push({ id: "auth", title: "New authorization", run: () => setShowAuth(true) });
+    list.push({ id: "acct", title: "New account", run: () => setCreating(true) });
+    list.push({ id: "csv", title: "Export payments as CSV", hint: "current filters", run: exportCsv });
+    if (simEnabled) [3600, 86400, 7 * 86400].forEach((s) => list.push({ id: `skip${s}`, title: `Skip ahead ${durationText(s)}`, hint: "simulation", run: () => skip(s) }));
+    STATUSES.forEach((s) => list.push({ id: `f-${s}`, title: `Show ${label(s)} payments`, hint: "filter", run: () => { setStatus(s); setPage(0); } }));
+    if (filtered) list.push({ id: "clear", title: "Clear filters", run: clearFilters });
+    list.push({ id: "refresh", title: "Refresh now", run: refresh });
+    return list;
+  }, [accounts.length, simEnabled, filtered, exportCsv, skip, refresh]);
 
   return (
     <div className="app">
       <header className="top">
         <h1><Rosette mark size={30} className="logo" />Card Payments</h1>
         <div className="top-right">
+          <button className="searchpill" onClick={() => setPalette(true)} aria-label="Open search and commands">
+            Search or run a command <kbd>{MOD} K</kbd>
+          </button>
           <span className="status-line">
             <i className={`dot ${error ? "bad" : "good"}`} />
             {error ? "Disconnected" : updatedAt ? `Updated ${timeAgo(updatedAt, now)}` : "Connecting…"}
@@ -89,36 +153,52 @@ export default function App() {
       {empty ? (
         <Welcome onCreate={() => setCreating(true)} />
       ) : (<>
-        <Overview stats={stats} status={status} scopeLabel={scopeLabel}
+        <Overview stats={stats} status={status} frozen={selected?.frozen}
+          scopeLabel={selected ? accountLabel(selected) : "All accounts"}
           onStatus={(s) => { setStatus(s); setPage(0); }} />
+        <ExpiryRadar holds={holds} labels={labels} simEnabled={simEnabled} onOpen={setOpenId} onSkip={skip} />
         <div className="layout">
-          <AccountsPanel accounts={accounts} selected={selAccount} setCreating={setCreating}
-            onSelect={(id) => { setSelAccount(id); setPage(0); }} />
+          <div className="side">
+            <AccountsPanel accounts={accounts} selected={selAccount} setCreating={setCreating} onChanged={refresh} notify={notify}
+              onSelect={(id) => { setSelAccount(id); setPage(0); }} />
+            <ActivityFeed events={feed} onOpen={setOpenId} />
+          </div>
           <main className="panel">
             <div className="panel-head">
               <h2>Payments</h2>
-              {status !== "all" && (
-                <span className="filterbar">Showing <b>{label(status)}</b>
-                  <button className="link-btn" onClick={() => { setStatus("all"); setPage(0); }}>Clear</button></span>
-              )}
+              <div className="panel-tools">
+                <input className="search" type="search" placeholder="Search merchant or payment ID" value={qInput}
+                       onChange={(e) => setQInput(e.target.value)} aria-label="Search payments" />
+                <button className="small" onClick={exportCsv}>Export CSV</button>
+              </div>
             </div>
+            {filtered && (
+              <p className="filterbar">
+                Showing{status !== "all" && <> <b>{label(status)}</b></>} payments{q.trim() && <> matching “<b>{q.trim()}</b>”</>}
+                <button className="link-btn" onClick={clearFilters}>Clear</button>
+              </p>
+            )}
             <PaymentsTable items={pay.items} total={pay.total} page={page} pageSize={PAGE_SIZE} onPage={setPage}
-              onOpen={setOpenId} selectedId={openId} filtered={status !== "all"} />
+              onOpen={setOpenId} selectedId={openId} filtered={filtered} labels={labels} />
           </main>
         </div>
       </>)}
-      {creating && (
-        <NewAccount onClose={() => setCreating(false)}
-          onCreated={(a) => { setCreating(false); setSelAccount(a.id); setPage(0); notify("ok", `Created acct_${shortId(a.id)}`); refresh(); }} />
-      )}
 
-      {openId && <PaymentDrawer key={openId} id={openId} onClose={() => setOpenId(null)} onChanged={refresh} notify={notify} />}
+      {openId && <PaymentDrawer key={openId} id={openId} labels={labels} onClose={() => setOpenId(null)} onChanged={refresh} notify={notify} />}
       {showAuth && (
         <AuthorizeForm accounts={accounts} defaultAccount={selAccount} onClose={() => setShowAuth(false)}
           onDone={(p) => {
             setShowAuth(false); setOpenId(p.id); refresh();
             p.status === "declined" ? notify("warn", `Declined: ${p.decline_reason?.replace(/_/g, " ")}`) : notify("ok", "Authorized");
           }} />
+      )}
+      {creating && (
+        <NewAccount onClose={() => setCreating(false)}
+          onCreated={(a) => { setCreating(false); setSelAccount(a.id); setPage(0); notify("ok", `Created ${a.name || `acct_${shortId(a.id)}`}`); refresh(); }} />
+      )}
+      {palette && (
+        <CommandPalette accounts={accounts} actions={actions} onClose={() => setPalette(false)}
+          onOpenPayment={setOpenId} onSelectAccount={(id) => { setSelAccount(id); setPage(0); }} />
       )}
       {showKey && <ApiKeyDialog onClose={() => setShowKey(false)} onSaved={() => { setShowKey(false); refresh(); }} />}
     </div>

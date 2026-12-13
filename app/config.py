@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     sweep_batch_size: int = 200
     idempotency_retention_hours: int = 24
     api_keys: str = ""                         # comma-separated; empty disables auth
+    simulation_enabled: bool = False           # lets the dashboard fast-forward time (demo/testing only)
     log_level: str = "INFO"
 
     @property

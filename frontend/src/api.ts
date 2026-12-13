@@ -14,13 +14,17 @@ export interface Payment {
   refunds: Refund[]; events: PaymentEvent[];
 }
 export interface Account {
-  id: string; currency: string; credit_limit: number; posted_balance: number; held: number; available: number;
+  id: string; name: string | null; frozen: boolean; currency: string; credit_limit: number; posted_balance: number; held: number; available: number;
 }
 export interface CurrencyStats {
   currency: string; accounts: number; credit_limit: number; posted_balance: number; held: number;
   available: number; captured_total: number; refunded_total: number;
 }
 export interface Stats { by_currency: CurrencyStats[]; payments_by_status: Record<string, number> }
+export interface FeedEvent {
+  id: number; type: string; amount: number | null; at: string;
+  payment_id: string; merchant: string; account_id: string; currency: string;
+}
 export interface Page<T> { items: T[]; total: number }
 export interface AuthorizeBody {
   account_id: string; amount: number; currency: string; merchant: string; card_token: string;
@@ -79,17 +83,37 @@ async function request<T>(method: string, path: string, body?: unknown, idem?: s
   return data as T;
 }
 
+function filterParams(q: { accountId?: string | null; status?: string; q?: string }, base: Record<string, string> = {}): URLSearchParams {
+  const p = new URLSearchParams(base);
+  if (q.accountId) p.set("account_id", q.accountId);
+  if (q.status && q.status !== "all") p.set("status", q.status);
+  if (q.q?.trim()) p.set("q", q.q.trim());
+  return p;
+}
+
 export const api = {
   stats: (accountId?: string) =>
     request<Stats>("GET", `/stats${accountId ? `?account_id=${encodeURIComponent(accountId)}` : ""}`),
   accounts: () => request<Page<Account>>("GET", "/accounts?limit=100"),
-  createAccount: (credit_limit: number, currency: string) =>
-    request<Account>("POST", "/accounts", { credit_limit, currency }),
-  payments: (q: { accountId?: string | null; status?: string; limit: number; offset: number }) => {
-    const p = new URLSearchParams({ limit: String(q.limit), offset: String(q.offset) });
-    if (q.accountId) p.set("account_id", q.accountId);
-    if (q.status && q.status !== "all") p.set("status", q.status);
-    return request<Page<Payment>>("GET", `/payments?${p}`);
+  createAccount: (credit_limit: number, currency: string, name?: string) =>
+    request<Account>("POST", "/accounts", { credit_limit, currency, ...(name?.trim() ? { name: name.trim() } : {}) }),
+  renameAccount: (id: string, name: string) => request<Account>("PATCH", `/accounts/${id}`, { name }),
+  setFrozen: (id: string, frozen: boolean) => request<Account>("POST", `/accounts/${id}/${frozen ? "freeze" : "unfreeze"}`, {}),
+  payments: (q: { accountId?: string | null; status?: string; q?: string; limit: number; offset: number }) =>
+    request<Page<Payment>>("GET", `/payments?${filterParams(q, { limit: String(q.limit), offset: String(q.offset) })}`),
+  events: (accountId?: string | null, limit = 14) =>
+    request<{ items: FeedEvent[] }>("GET", `/events?limit=${limit}${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ""}`),
+  simulation: () => request<{ enabled: boolean }>("GET", "/simulation"),
+  skipTime: (seconds: number) => request<{ skipped_seconds: number; expired: number }>("POST", "/simulation/skip", { seconds }),
+  exportCsv: async (q: { accountId?: string | null; status?: string; q?: string }): Promise<Blob> => {
+    const headers: Record<string, string> = {};
+    const key = getApiKey();
+    if (key) headers["X-API-Key"] = key;
+    let res: Response;
+    try { res = await fetch(`/v1/payments/export?${filterParams(q)}`, { headers }); }
+    catch { throw new ApiError(0, "network", "Cannot reach the API"); }
+    if (!res.ok) throw new ApiError(res.status, "http_error", `Export failed (${res.status})`);
+    return res.blob();
   },
   payment: (id: string) => request<Payment>("GET", `/payments/${id}`),
   authorize: (b: AuthorizeBody, idem: string) => request<Payment>("POST", "/payments/authorize", b, idem),

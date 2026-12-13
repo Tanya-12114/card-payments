@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AccountIn(BaseModel):
+    name: Optional[str] = Field(None, max_length=80)
     credit_limit: int = Field(gt=0, le=10**12)
     currency: str = Field("USD", min_length=3, max_length=3)
 
@@ -12,11 +13,17 @@ class AccountIn(BaseModel):
 class AccountOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
+    name: Optional[str]
+    frozen: bool
     currency: str
     credit_limit: int
     posted_balance: int
     held: int
     available: int
+
+
+class AccountPatch(BaseModel):
+    name: Optional[str] = Field(None, max_length=80)   # empty or null clears the name
 
 
 class AuthorizeIn(BaseModel):
@@ -90,3 +97,31 @@ class CurrencyStats(BaseModel):
 class StatsOut(BaseModel):
     by_currency: list[CurrencyStats]
     payments_by_status: dict[str, int]
+
+
+class FeedEvent(BaseModel):
+    id: int
+    type: str
+    amount: Optional[int]
+    at: datetime
+    payment_id: str
+    merchant: str
+    account_id: str
+    currency: str
+
+
+class FeedOut(BaseModel):
+    items: list[FeedEvent]
+
+
+class SimulationOut(BaseModel):
+    enabled: bool
+
+
+class SkipIn(BaseModel):
+    seconds: int = Field(gt=0, le=10 * 365 * 86400)
+
+
+class SkipOut(BaseModel):
+    skipped_seconds: int
+    expired: int

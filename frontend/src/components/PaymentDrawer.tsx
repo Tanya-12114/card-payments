@@ -4,8 +4,8 @@ import { formatCountdown, formatMoney, formatTime, label, parseMoney, shortId, t
 import { useNow } from "../hooks";
 import { Avatar, Money, StatusBadge } from "./ui";
 
-export function PaymentDrawer({ id, onClose, onChanged, notify }: {
-  id: string; onClose: () => void; onChanged: () => void;
+export function PaymentDrawer({ id, onClose, onChanged, notify, labels }: {
+  labels: Record<string, string>; id: string; onClose: () => void; onChanged: () => void;
   notify: (kind: "ok" | "warn" | "err", text: string) => void;
 }) {
   const [p, setP] = useState<Payment | null>(null);
@@ -46,7 +46,7 @@ export function PaymentDrawer({ id, onClose, onChanged, notify }: {
         <div className="drawer-figure"><span className="muted small-text">Authorized</span><Money minor={p.authorized_amount} currency={p.currency} /></div>
         <MoneyBar label="Captured" value={p.captured_amount} of={p.authorized_amount} currency={p.currency} tone="posted" />
         <MoneyBar label="Refunded" value={p.refunded_amount} of={p.captured_amount} currency={p.currency} tone="refund" />
-        <p className="muted small-text">Account <span className="mono">acct_{shortId(p.account_id)}</span></p>
+        <p className="muted small-text">Account <b>{labels[p.account_id] ?? `acct_${shortId(p.account_id)}`}</b> <span className="mono">acct_{shortId(p.account_id)}</span></p>
 
         {p.status === "authorized" && <CaptureVoid p={p} onDone={changed} onFail={failed} />}
         {(p.status === "captured" || p.status === "partially_refunded") && <RefundForm p={p} onDone={changed} onFail={failed} />}

@@ -14,7 +14,7 @@ declined (insufficient_funds / card_declined) is terminal
 ```bash
 cp .env.example .env        # optional: change passwords, set API_KEYS, AUTH_TTL_SECONDS=60 to watch expiry
 make up                     # db -> migrate (one-shot) -> api (:8000) + worker + web (:3000)
-open http://localhost:3000   # dashboard (click "Load demo data" on a fresh install)
+open http://localhost:3000   # dashboard (create an account to begin)
 open http://localhost:8000/docs   # raw API / Swagger
 make test                   # runs the suite in a container against a throwaway DB
 make logs | make psql | make down | make clean
@@ -39,8 +39,16 @@ logo and the empty state. Light and dark themes follow the OS; layout works down
 - **Accounts:** card-style tiles with a usage bar; click to scope everything to that account.
 - **Payments table:** merchant avatars, status pills, and a **time-remaining bar and countdown** on open holds (turns red in the last 10%).
 - **Payment drawer:** a stepper showing where the payment is in its lifecycle, captured/refunded progress bars, **capture** (full or partial), **void**, **refund** (full or partial), and the event timeline.
-- **Empty state:** a first-run screen that explains the lifecycle and offers **Load demo data**.
-- Auto-refresh every 5s, a clear banner when the API is unreachable, and an optional API-key dialog (stored in the browser).
+- **Empty state:** a first-run screen that explains the lifecycle and offers **Create an account**.
+- **Expiry radar:** every open hold plotted on a timeline by when it will lapse (scale adapts from minutes to days), with holds due within the hour in red. Click a marker to open the payment.
+- **Skip ahead:** +1 hour / +1 day / +7 days buttons make holds expire in front of you. This is a simulation: it ages every stored timestamp, then releases any holds that lapsed. Controlled by `SIMULATION_ENABLED`.
+- **Named accounts:** give accounts a name when you create them and rename them later; the generated ID stays available underneath.
+- **Freeze / unfreeze:** a frozen account declines every new authorization with `account_frozen` (existing holds can still be captured, voided or refunded).
+- **Activity feed:** every authorize, capture, refund, void, expiry and decline across all payments, newest first; click an entry to open the payment. Scopes to the selected account.
+- **Command palette (Ctrl/Cmd+K):** search payments by merchant or ID, jump to an account, and run actions (new authorization, skip time, filters, export) from the keyboard.
+- **Search and CSV export** on the payments table. The export respects the current filters and neutralises spreadsheet formula injection in merchant names.
+- The authorize form shows the account's available credit and warns when the account is frozen.
+- Auto-refresh every 5s, a clear banner when the API is unreachable, and an an API-key prompt that appears on its own only if the server has `API_KEYS` set and rejects a request (the key is stored in the browser).
 - Every authorize/capture/refund sends an `Idempotency-Key`, regenerated when the form values change, so a double-click or retry can never apply twice.
 
 Frontend dev with hot reload: run the API on :8000, then `make web-dev` (UI on http://localhost:5173, proxying `/v1`).
@@ -65,8 +73,13 @@ If `API_KEYS` is set, send `X-API-Key: <key>`. Use card token `tok_declined` to 
 | `POST /payments/{id}/capture` | Optional `amount` ≤ authorized; the uncaptured remainder of the hold is released. One capture per authorization |
 | `POST /payments/{id}/void` | Only while `authorized`; repeat calls are no-ops |
 | `POST /payments/{id}/refunds` | Optional `amount`; cumulative refunds ≤ captured. Status becomes `partially_refunded` then `refunded` |
+| `PATCH /accounts/{id}` | Rename: `{"name": "..."}`; empty clears the name. `POST /accounts` also accepts an optional `name` |
+| `POST /accounts/{id}/freeze` · `/unfreeze` | A frozen account declines new authorizations (`decline_reason: account_frozen`) |
+| `GET /events` | Cross-payment activity feed, newest first; filters `account_id`, `limit` (≤100) |
+| `GET /payments/export` | CSV download; same filters as the list, including `q` |
+| `GET /simulation` · `POST /simulation/skip` | `{enabled}`; `{"seconds": N}` ages all stored timestamps by N seconds and expires lapsed holds (403 unless `SIMULATION_ENABLED=true`) |
 | `GET /payments/{id}` | Includes `refunds` and an `events` audit trail |
-| `GET /payments` | Filters `account_id`, `status`; `limit` (≤200) / `offset`; newest first; returns `{items, total}` |
+| `GET /payments` | Filters `account_id`, `status`, `q` (merchant or ID search); `limit` (≤200) / `offset`; newest first; returns `{items, total}` |
 | `GET /accounts` | Paginated list, `{items, total}` |
 | `GET /stats` | Per-currency totals and payment counts by status; optional `account_id` |
 
@@ -88,7 +101,7 @@ bad amounts/currency `422`. `Idempotency-Key` is honoured on authorize, capture 
 
 ## Configuration
 `DATABASE_URL`, `AUTH_TTL_SECONDS` (default 7 days), `SWEEP_INTERVAL_SECONDS`, `SWEEP_BATCH_SIZE`,
-`IDEMPOTENCY_RETENTION_HOURS`, `API_KEYS`, `LOG_LEVEL`. Logs are JSON on stdout.
+`IDEMPOTENCY_RETENTION_HOURS`, `API_KEYS`, `SIMULATION_ENABLED` (default `false` in the app, `true` in the Compose file; lets the dashboard skip time), `LOG_LEVEL`. Logs are JSON on stdout.
 
 ## Not included (deliberately)
 Real card/network integration, PCI scope handling, multi-capture, webhooks, per-tenant auth, push updates (the dashboard polls). The `card_token` is an opaque string.

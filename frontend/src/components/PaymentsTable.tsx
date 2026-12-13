@@ -3,8 +3,8 @@ import { formatCountdown, formatMoney, holdRemaining, label, shortId, timeAgo } 
 import { useNow } from "../hooks";
 import { Avatar, StatusBadge } from "./ui";
 
-export function PaymentsTable({ items, total, page, pageSize, onPage, onOpen, selectedId, filtered }: {
-  items: Payment[]; total: number; page: number; pageSize: number; onPage: (p: number) => void;
+export function PaymentsTable({ items, total, page, pageSize, onPage, onOpen, selectedId, filtered, labels }: {
+  labels: Record<string, string>; items: Payment[]; total: number; page: number; pageSize: number; onPage: (p: number) => void;
   onOpen: (id: string) => void; selectedId: string | null; filtered: boolean;
 }) {
   const now = useNow();
@@ -19,7 +19,7 @@ export function PaymentsTable({ items, total, page, pageSize, onPage, onOpen, se
         <tbody>
           {items.length === 0 && (
             <tr><td colSpan={6} className="empty">
-              {filtered ? "No payments in this stage yet." : "No payments yet. Use New authorization to create one."}
+              {filtered ? "No payments match." : "No payments yet. Use New authorization to create one."}
             </td></tr>
           )}
           {items.map((p) => {
@@ -30,7 +30,7 @@ export function PaymentsTable({ items, total, page, pageSize, onPage, onOpen, se
                   onKeyDown={(e) => e.key === "Enter" && onOpen(p.id)}>
                 <td><div className="merchant"><Avatar name={p.merchant} id={p.merchant} />
                   <div><div className="m-name">{p.merchant}</div>
-                    <div className="muted small-text mono">pay_{shortId(p.id)} · acct_{shortId(p.account_id)}</div></div></div></td>
+                    <div className="muted small-text mono">pay_{shortId(p.id)} · {labels[p.account_id] ?? `acct_${shortId(p.account_id)}`}</div></div></div></td>
                 <td><StatusBadge status={p.status} />{p.decline_reason && <div className="muted small-text">{label(p.decline_reason)}</div>}</td>
                 <td className="num">{formatMoney(p.authorized_amount, p.currency)}</td>
                 <td className="num">{p.captured_amount ? formatMoney(p.captured_amount, p.currency) : <span className="muted">–</span>}</td>

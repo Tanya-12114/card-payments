@@ -16,8 +16,8 @@ const EXITS = [
   { key: "declined", title: "Declined", hint: "Never authorized" },
 ] as const;
 
-export function Overview({ stats, status, onStatus, scopeLabel }: {
-  stats: Stats | null; status: string; onStatus: (s: string) => void; scopeLabel: string;
+export function Overview({ stats, status, onStatus, scopeLabel, frozen }: {
+  stats: Stats | null; status: string; onStatus: (s: string) => void; scopeLabel: string; frozen?: boolean;
 }) {
   const [cur, setCur] = useState("");
   const list = stats?.by_currency ?? [];
@@ -31,7 +31,7 @@ export function Overview({ stats, status, onStatus, scopeLabel }: {
       <div className="creditline">
         <div className="cl-head">
           <span className="cl-title">Available credit</span>
-          <span className="muted">{scopeLabel}</span>
+          <span className="muted">{scopeLabel}</span>{frozen && <span className="chip-frozen solid">Frozen</span>}
           {list.length > 1 && (
             <select value={c?.currency} onChange={(e) => setCur(e.target.value)} aria-label="Currency">
               {list.map((x) => <option key={x.currency}>{x.currency}</option>)}

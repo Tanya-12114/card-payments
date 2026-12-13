@@ -53,7 +53,7 @@ export const shortId = (id: string): string => id.replace(/^[a-z]+_/, "").slice(
 export const label = (s: string): string => s.replace(/_/g, " ");
 
 /** Curated hues (no muddy olives or browns); a string always maps to the same one. */
-const HUES = [172, 200, 226, 258, 290, 324, 352, 16];
+const HUES = [172, 190, 210, 232, 258, 290, 324, 348];
 export function hueOf(s: string): number {
   let h = 0;
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -64,4 +64,17 @@ export function hueOf(s: string): number {
 export function holdRemaining(createdIso: string, expiresIso: string, now: number): number {
   const start = new Date(createdIso).getTime(), end = new Date(expiresIso).getTime();
   return end <= start ? 0 : Math.min(1, Math.max(0, (end - now) / (end - start)));
+}
+
+export const accountLabel = (a: { id: string; name: string | null }): string => a.name || `acct_${shortId(a.id)}`;
+
+export function eventText(type: string): string {
+  return ({ authorized: "authorized", captured: "captured", refunded: "refunded", voided: "voided",
+    expired: "hold expired", declined: "declined", hold_released: "released unused hold of" } as Record<string, string>)[type] ?? label(type);
+}
+
+/** 3600 -> "1 hour", 86400 -> "1 day" */
+export function durationText(seconds: number): string {
+  const [n, unit] = seconds % 86400 === 0 ? [seconds / 86400, "day"] : seconds % 3600 === 0 ? [seconds / 3600, "hour"] : [Math.round(seconds / 60), "minute"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
