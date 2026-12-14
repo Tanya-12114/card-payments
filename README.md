@@ -29,10 +29,13 @@ make logs | make psql | make down | make clean
 | `worker` | every `SWEEP_INTERVAL_SECONDS` expires lapsed authorizations and prunes old idempotency keys; safe to scale (`docker compose up --scale worker=3`) |
 
 ## Dashboard
-Design: security-print / banknote. Pale mint paper, deep ink, and one colour per lifecycle stage used everywhere
-(amber = hold, teal = posted, indigo = refund, red = declined). Bricolage Grotesque throughout, self-hosted, with the
-cents set small beside the whole amount. Guilloche rosettes (the engraved patterns on banknotes) appear only in the
-logo and the empty state. Light and dark themes follow the OS; layout works down to phone width.
+Design language: **security print**. Pale mint paper and deep ink; engraved guilloche line-work (the patterns on banknotes); rubber stamps and receipt slips. Each lifecycle stage owns one colour everywhere (amber hold, teal posted, indigo refund, red decline). Bricolage Grotesque throughout, self-hosted, with cents set small beside the whole amount.
+
+- **The credit line is a physical card:** gold chip, contactless mark, guilloche engraving tinted to the selected account's colour. A frozen account gets a frosted-ice overlay. Amounts roll to their new value when they change.
+- **Payment slips:** a payment opens as a receipt with torn paper edges, dotted-leader totals, a net-settled line, a barcode generated from the payment ID, and a distressed rubber stamp (ON HOLD, CAPTURED, PART REFUND, REFUNDED, VOIDED, EXPIRED, DECLINED) that stamps down when it opens or changes.
+- **Micro-print and watermark:** a micro-printed security thread runs under the sticky header, with a faint rosette watermark behind the page.
+- **Theme:** light / dark / auto toggle in the header (remembered per browser). Built on CSS `light-dark()`, so every colour is one rule, not two.
+- Line-icon set, staggered row entrances, a custom radar tooltip, `prefers-reduced-motion` respected, and a layout that works down to phone width.
 
 - **Credit line:** available credit as the headline figure, with a posted / on-hold / limit bar. Scoped to all accounts or one account; currency switcher when accounts use more than one currency.
 - **Payment lifecycle:** Authorized → Captured → Partly refunded → Refunded, with Voided / Expired / Declined as "Ended early". Each stage shows its live count and is also the filter: click to filter, click again to clear.

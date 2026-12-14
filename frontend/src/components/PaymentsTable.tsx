@@ -1,3 +1,4 @@
+import { CSSProperties } from "react";
 import { Payment } from "../api";
 import { formatCountdown, formatMoney, holdRemaining, label, shortId, timeAgo } from "../format";
 import { useNow } from "../hooks";
@@ -22,11 +23,11 @@ export function PaymentsTable({ items, total, page, pageSize, onPage, onOpen, se
               {filtered ? "No payments match." : "No payments yet. Use New authorization to create one."}
             </td></tr>
           )}
-          {items.map((p) => {
+          {items.map((p, i) => {
             const left = p.expires_at ? new Date(p.expires_at).getTime() - now : 0;
             const frac = p.expires_at ? holdRemaining(p.created_at, p.expires_at, now) : 0;
             return (
-              <tr key={p.id} className={p.id === selectedId ? "sel" : ""} onClick={() => onOpen(p.id)} tabIndex={0}
+              <tr key={p.id} className={p.id === selectedId ? "sel" : ""} style={{ "--i": Math.min(i, 14) } as CSSProperties} onClick={() => onOpen(p.id)} tabIndex={0}
                   onKeyDown={(e) => e.key === "Enter" && onOpen(p.id)}>
                 <td><div className="merchant"><Avatar name={p.merchant} id={p.merchant} />
                   <div><div className="m-name">{p.merchant}</div>

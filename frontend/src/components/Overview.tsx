@@ -1,13 +1,14 @@
 import { CSSProperties, useState } from "react";
 import { Stats } from "../api";
 import { formatMoney } from "../format";
-import { Money } from "./ui";
+import { IconCheck, IconContactless, IconLock, IconSnowflake, IconUndo } from "../icons";
+import { Money, Rosette } from "./ui";
 
 const STAGES = [
-  { key: "authorized", title: "Authorized", hint: "Hold placed on the account", tone: "hold" },
-  { key: "captured", title: "Captured", hint: "Posted to the balance", tone: "posted" },
-  { key: "partially_refunded", title: "Partly refunded", hint: "Some money returned", tone: "refund" },
-  { key: "refunded", title: "Refunded", hint: "Fully returned", tone: "refund" },
+  { key: "authorized", title: "Authorized", hint: "Hold placed on the account", tone: "hold", icon: IconLock },
+  { key: "captured", title: "Captured", hint: "Posted to the balance", tone: "posted", icon: IconCheck },
+  { key: "partially_refunded", title: "Partly refunded", hint: "Some money returned", tone: "refund", icon: IconUndo },
+  { key: "refunded", title: "Refunded", hint: "Fully returned", tone: "refund", icon: IconUndo },
 ] as const;
 
 const EXITS = [
@@ -16,8 +17,8 @@ const EXITS = [
   { key: "declined", title: "Declined", hint: "Never authorized" },
 ] as const;
 
-export function Overview({ stats, status, onStatus, scopeLabel, frozen }: {
-  stats: Stats | null; status: string; onStatus: (s: string) => void; scopeLabel: string; frozen?: boolean;
+export function Overview({ stats, status, onStatus, scopeLabel, frozen, hue }: {
+  stats: Stats | null; status: string; onStatus: (s: string) => void; scopeLabel: string; frozen?: boolean; hue?: number;
 }) {
   const [cur, setCur] = useState("");
   const list = stats?.by_currency ?? [];
@@ -28,10 +29,13 @@ export function Overview({ stats, status, onStatus, scopeLabel, frozen }: {
 
   return (
     <section className="overview" aria-label="Overview">
-      <div className="creditline">
-        <div className="cl-head">
-          <span className="cl-title">Available credit</span>
-          <span className="muted">{scopeLabel}</span>{frozen && <span className="chip-frozen solid">Frozen</span>}
+      <div className={`card-hero ${frozen ? "frozen" : ""}`} style={{ "--ch": hue ?? 198 } as CSSProperties}>
+        <Rosette size={440} className="card-rosette" />
+        <div className="ch-top">
+          <span className="chip-art" aria-hidden="true"><i /><i /><i /></span>
+          <IconContactless className="contactless" width={22} height={22} />
+          <span className="ch-scope">{scopeLabel}</span>
+          {frozen && <span className="frost-tag"><IconSnowflake width={13} height={13} /> Frozen</span>}
           {list.length > 1 && (
             <select value={c?.currency} onChange={(e) => setCur(e.target.value)} aria-label="Currency">
               {list.map((x) => <option key={x.currency}>{x.currency}</option>)}
@@ -39,7 +43,8 @@ export function Overview({ stats, status, onStatus, scopeLabel, frozen }: {
           )}
         </div>
         {!c ? <div className="skeleton figure-skel" /> : (<>
-          <div className="figure"><Money minor={c.available} currency={c.currency} /></div>
+          <div className="ch-label"><span>Available credit</span></div>
+          <div className="figure"><Money minor={c.available} currency={c.currency} animate /></div>
           <div className="seg" role="img"
                aria-label={`Posted ${formatMoney(c.posted_balance, c.currency)}, on hold ${formatMoney(c.held, c.currency)}, available ${formatMoney(c.available, c.currency)}`}>
             <i className="posted" style={{ width: pct(c.posted_balance) }} />
@@ -50,9 +55,7 @@ export function Overview({ stats, status, onStatus, scopeLabel, frozen }: {
             <div><dt><i className="hold" />On hold</dt><dd>{formatMoney(c.held, c.currency)}</dd></div>
             <div><dt><i className="avail" />Credit limit</dt><dd>{formatMoney(c.credit_limit, c.currency)}</dd></div>
           </dl>
-          <p className="muted small-text cl-foot">
-            Captured to date {formatMoney(c.captured_total, c.currency)} · refunded {formatMoney(c.refunded_total, c.currency)}
-          </p>
+          <p className="cl-foot">Captured to date {formatMoney(c.captured_total, c.currency)} · refunded {formatMoney(c.refunded_total, c.currency)}</p>
         </>)}
       </div>
 
@@ -67,6 +70,7 @@ export function Overview({ stats, status, onStatus, scopeLabel, frozen }: {
               {i > 0 && <i className="connector" aria-hidden="true" />}
               <button className={`stage tone-${s.tone} ${status === s.key ? "on" : ""}`} aria-pressed={status === s.key}
                       onClick={() => toggle(s.key)}>
+                <s.icon className="stage-icon" width={20} height={20} />
                 <span className="stage-count">{counts[s.key] ?? 0}</span>
                 <span className="stage-title">{s.title}</span>
                 <span className="stage-hint">{s.hint}</span>

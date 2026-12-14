@@ -1,7 +1,8 @@
-import { CSSProperties } from "react";
+import { CSSProperties, useState } from "react";
 import { Payment } from "../api";
 import { durationText, formatCountdown, formatMoney, hueOf } from "../format";
 import { useNow } from "../hooks";
+import { IconClock } from "../icons";
 
 const SKIPS = [3600, 86400, 7 * 86400];
 
@@ -11,6 +12,7 @@ export function ExpiryRadar({ holds, labels, simEnabled, onOpen, onSkip }: {
   onOpen: (id: string) => void; onSkip: (seconds: number) => void;
 }) {
   const now = useNow();
+  const [hover, setHover] = useState<string | null>(null);
   const items = holds.filter((p) => p.expires_at).map((p) => ({ p, left: Math.max(0, new Date(p.expires_at!).getTime() - now) }))
     .sort((a, b) => a.left - b.left);
   if (items.length === 0) return null;
@@ -34,12 +36,13 @@ export function ExpiryRadar({ holds, labels, simEnabled, onOpen, onSkip }: {
     return { ...it, x, lane };
   });
   const urgent = items.filter((i) => i.left < 3600_000).length;
+  const hot = placed.find((h) => h.p.id === hover);
 
   return (
     <section className="radar" aria-label="Expiry radar">
       <div className="radar-head">
         <div>
-          <h2>Expiry radar</h2>
+          <h2><IconClock width={17} height={17} /> Expiry radar</h2>
           <span className="muted small-text">
             {items.length} open hold{items.length === 1 ? "" : "s"} · next lapses in {formatCountdown(items[0].left)}
             {urgent > 0 && <b className="urgent-note"> · {urgent} within the hour</b>}
@@ -52,19 +55,29 @@ export function ExpiryRadar({ holds, labels, simEnabled, onOpen, onSkip }: {
           </div>
         )}
       </div>
-      <div className="radar-track" style={{ "--lanes": 3 } as CSSProperties}>
+      <div className="radar-track">
         <i className="radar-line" />
+        <i className="now-pulse" aria-hidden="true" />
         {ticks.map((t) => (
           <span key={t} className="tick" style={{ left: `${(t * unitMs / scale) * 100}%` }}>{t === 0 ? "now" : `${t}${unitName}`}</span>
         ))}
         {placed.map(({ p, left, x, lane }) => (
           <button key={p.id} className={`hold-dot ${left < 3600_000 ? "urgent" : ""}`}
                   style={{ left: `${x}%`, "--lane": lane, "--h": hueOf(p.merchant) } as CSSProperties}
-                  onClick={() => onOpen(p.id)} aria-label={`${p.merchant}, ${formatMoney(p.authorized_amount, p.currency)}, expires in ${formatCountdown(left)}`}
-                  title={`${p.merchant} · ${formatMoney(p.authorized_amount, p.currency)} · ${labels[p.account_id] ?? ""} · expires in ${formatCountdown(left)}`}>
+                  onClick={() => onOpen(p.id)} onMouseEnter={() => setHover(p.id)} onMouseLeave={() => setHover(null)}
+                  onFocus={() => setHover(p.id)} onBlur={() => setHover(null)}
+                  aria-label={`${p.merchant}, ${formatMoney(p.authorized_amount, p.currency)}, expires in ${formatCountdown(left)}`}>
             {p.merchant.trim()[0]?.toUpperCase()}
           </button>
         ))}
+        {hot && (
+          <div className={`pop ${hot.x > 78 ? "right" : hot.x < 22 ? "left" : ""}`} role="tooltip"
+               style={{ left: `${hot.x}%`, bottom: `calc(80px + ${hot.lane} * 32px)` }}>
+            <b>{hot.p.merchant}</b>
+            <span>{formatMoney(hot.p.authorized_amount, hot.p.currency)} · {labels[hot.p.account_id] ?? ""}</span>
+            <span className="pop-time">expires in {formatCountdown(hot.left)}</span>
+          </div>
+        )}
       </div>
     </section>
   );

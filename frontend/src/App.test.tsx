@@ -99,3 +99,26 @@ it("prompts for an API key only when the server rejects the request", async () =
   render(<App />);
   expect(await screen.findByRole("dialog", { name: "API key" })).toBeTruthy();
 });
+
+it("cycles the theme auto → light → dark → auto and remembers it", async () => {
+  mockApi();
+  render(<App />);
+  const root = document.documentElement;
+  const toggle = () => screen.getByRole("button", { name: /^Theme:/ });
+  expect(root.getAttribute("data-theme")).toBeNull();
+  fireEvent.click(toggle()); expect(root.getAttribute("data-theme")).toBe("light");
+  fireEvent.click(toggle()); expect(root.getAttribute("data-theme")).toBe("dark");
+  expect(localStorage.getItem("cp_theme")).toBe("dark");
+  fireEvent.click(toggle()); expect(root.getAttribute("data-theme")).toBeNull();
+  expect(localStorage.getItem("cp_theme")).toBeNull();
+});
+
+it("stamps the payment slip with its status", async () => {
+  mockApi();
+  render(<App />);
+  await screen.findAllByText("Northwind Coffee");
+  fireEvent.click(document.querySelector("tbody tr")!);
+  await screen.findByText("Timeline");
+  expect(document.querySelector(".stamp")!.textContent).toBe("On hold");
+  expect(document.querySelector(".barcode")).not.toBeNull();
+});

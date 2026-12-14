@@ -1,6 +1,7 @@
 import { CSSProperties, useState } from "react";
 import { Account, ApiError, api } from "../api";
 import { accountLabel, formatMoney, hueOf, parseMoney, shortId } from "../format";
+import { IconPencil, IconPlus, IconSnowflake } from "../icons";
 import { Field, Modal } from "./ui";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "INR", "JPY"];
@@ -21,7 +22,7 @@ export function AccountsPanel(props: {
     <aside className="panel accounts-panel">
       <div className="panel-head">
         <h2>Accounts</h2>
-        <button className="small" onClick={() => props.setCreating(true)}>New account</button>
+        <button className="small btn-i" onClick={() => props.setCreating(true)}><IconPlus width={14} height={14} />New account</button>
       </div>
       <ul className="accounts">
         {props.accounts.map((a) => {
@@ -42,8 +43,8 @@ export function AccountsPanel(props: {
               {active && (
                 <div className="acc-actions">
                   <span className="muted small-text mono">acct_{shortId(a.id)}</span>
-                  <button className="small ghost" onClick={() => setRenaming(a)}>Rename</button>
-                  <button className="small ghost" onClick={() => toggleFreeze(a)}>{a.frozen ? "Unfreeze" : "Freeze"}</button>
+                  <button className="small ghost btn-i" onClick={() => setRenaming(a)}><IconPencil width={14} height={14} />Rename</button>
+                  <button className="small ghost btn-i" onClick={() => toggleFreeze(a)}><IconSnowflake width={14} height={14} />{a.frozen ? "Unfreeze" : "Freeze"}</button>
                 </div>
               )}
             </li>
